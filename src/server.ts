@@ -5,7 +5,8 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { RootRegistry } from "./services/root-registry.js";
 import { createMcpServer } from "./register.js";
 import type { RuntimeContext } from "./runtime/context.js";
-import { isAuthorizedMcpPath, sanitizeMcpRouteForAudit } from "./runtime/mcp-routes.js";
+import { isAuthorizedMcpBearer, normalizeMcpAuthToken } from "./runtime/mcp-auth.js";
+import { buildMcpRoutePatterns, isAuthorizedMcpPath, sanitizeMcpRouteForAudit } from "./runtime/mcp-routes.js";
 import {
   createRequestId,
   requestAudit,
@@ -16,6 +17,7 @@ import {
 const port = Number(process.env.PORT ?? 8787);
 const configPath = process.env.GPT_REPO_CONFIG ?? process.env.REPO_READER_CONFIG;
 const publicPathToken = process.env.GPT_REPO_PUBLIC_PATH_TOKEN ?? process.env.REPO_READER_PUBLIC_PATH_TOKEN;
+const authToken = normalizeMcpAuthToken(process.env.GPT_REPO_AUTH_TOKEN ?? process.env.REPO_READER_AUTH_TOKEN);
 
 const registry = configPath
   ? await RootRegistry.fromFile(configPath)
@@ -26,7 +28,7 @@ const app = express();
 app.use(express.json({ limit: "2mb" }));
 
 const transports: Record<string, StreamableHTTPServerTransport> = {};
-const mcpRoutePatterns = publicPathToken ? ["/mcp", "/t/:publicPathToken/mcp"] : ["/mcp"];
+const mcpRoutePatterns = buildMcpRoutePatterns(publicPathToken);
 
 app.get("/health", (_req, res) => {
   res.json({ ok: true, name: "gpt-repo-mcp" });
@@ -73,6 +75,15 @@ function rejectUnauthorizedMcpPath(req: Request, res: Response): boolean {
   return true;
 }
 
+function rejectUnauthorizedMcpBearer(req: Request, res: Response): boolean {
+  if (isAuthorizedMcpBearer(req.get("authorization"), authToken)) {
+    return false;
+  }
+  res.setHeader("WWW-Authenticate", 'Bearer realm="gpt-repo-mcp"');
+  res.status(401).send("Unauthorized");
+  return true;
+}
+
 app.post(mcpRoutePatterns, async (req: Request, res: Response) => {
   const requestContext = createMcpRequestContext(req);
   const startedAt = Date.now();
@@ -90,6 +101,9 @@ app.post(mcpRoutePatterns, async (req: Request, res: Response) => {
     });
 
     if (rejectUnauthorizedMcpPath(req, res)) {
+      return;
+    }
+    if (rejectUnauthorizedMcpBearer(req, res)) {
       return;
     }
 
@@ -165,6 +179,9 @@ app.get(mcpRoutePatterns, async (req: Request, res: Response) => {
     if (rejectUnauthorizedMcpPath(req, res)) {
       return;
     }
+    if (rejectUnauthorizedMcpBearer(req, res)) {
+      return;
+    }
 
     try {
       const sessionId = req.headers["mcp-session-id"];
@@ -208,6 +225,9 @@ app.delete(mcpRoutePatterns, async (req: Request, res: Response) => {
     });
 
     if (rejectUnauthorizedMcpPath(req, res)) {
+      return;
+    }
+    if (rejectUnauthorizedMcpBearer(req, res)) {
       return;
     }
 

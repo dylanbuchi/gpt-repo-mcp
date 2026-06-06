@@ -1,9 +1,10 @@
 # Connection Options
 
-ChatGPT cannot call a local `localhost` MCP server directly. GPT Repo MCP supports three connection paths:
+ChatGPT cannot call a local `localhost` MCP server directly. GPT Repo MCP supports these connection paths:
 
 - built-in quickstart with `npm run connect`
 - manual local server plus your own HTTPS tunnel or reverse proxy
+- manual tunnel or reverse proxy with bearer authentication
 - advanced OpenAI Secure MCP Tunnel when your workspace supports it
 
 ## ngrok prerequisites
@@ -49,6 +50,32 @@ https://<public-host>/t/<that-token>/mcp
 
 If you only need the local MCP server without a tunnel, run `npm run mcp`. It starts only the local server on localhost. It does not create a public path token or start a tunnel.
 
+## Bearer-Authenticated Tunnel
+
+Use this path when your tunnel, reverse proxy, or connector setup supports custom `Authorization` headers. Set both a public path token and a bearer token before starting the local server:
+
+```bash
+GPT_REPO_PUBLIC_PATH_TOKEN=<random-path-token>
+GPT_REPO_AUTH_TOKEN=<random-bearer-token>
+GPT_REPO_CONFIG=./config.local.json
+PORT=8787
+npm run dev
+```
+
+Expose local port `8787` through your HTTPS tunnel or reverse proxy, then configure the MCP client to call:
+
+```text
+https://<public-host>/t/<random-path-token>/mcp
+```
+
+Every MCP request must include:
+
+```text
+Authorization: Bearer <random-bearer-token>
+```
+
+Keep the bearer token out of committed files, screenshots, shell history, and shared logs.
+
 ## Advanced: OpenAI Secure MCP Tunnel
 
 OpenAI Secure MCP Tunnel is useful for longer-lived or private connector setups when your ChatGPT workspace supports MCP tunnels.
@@ -78,6 +105,7 @@ In ChatGPT connector settings, choose Tunnel as the connection type and select o
 
 - Public tunnel URLs are reachable by anyone who has the full URL while the tunnel is running.
 - The random `/t/<token>/mcp` path is guess-resistance only, not authentication.
+- Set `GPT_REPO_AUTH_TOKEN` when your connector or proxy supports bearer headers.
 - Repository policy still applies: ChatGPT supplies `repo_id`, approved roots are enforced, path sandboxing and secret checks remain active, and mutating tools stay disabled unless the repo explicitly opts in.
 - Stop temporary public tunnels when done.
 - Do not commit `.env`, `config.local.json`, tunnel runtime API keys, or local tunnel profiles.
